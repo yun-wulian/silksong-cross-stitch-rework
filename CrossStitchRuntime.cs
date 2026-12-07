@@ -21,8 +21,6 @@ internal sealed class CrossStitchRuntime
     private const string ChainGuardState = "Parry Flip?";
     private const string ExitState = "Special End";
     private const float RecoveryAnimationDuration = 0.25f;
-    private const int TerrainLayerMask = 8448;
-    private const float LandingWallInset = 0.35f;
     private const float ForwardLandingFraction = 0.75f;
 
     private readonly object successInvulnerabilitySource = new();
@@ -34,6 +32,7 @@ internal sealed class CrossStitchRuntime
     private float nextAccessCheck;
 
     private bool successActive;
+    private bool successWasGrounded;
     private bool successInvulnerabilityHeld;
     private bool recoveryAnimationStarted;
     private bool bufferedAttack;
@@ -51,6 +50,7 @@ internal sealed class CrossStitchRuntime
     private float actionInvulnerabilityEndsAt;
 
     private bool counterLandingPending;
+    private bool counterWasGrounded;
     private bool counterEndpointValid;
     private bool counterAttackWasReleased;
     private HeroController? counterHero;
@@ -95,6 +95,7 @@ internal sealed class CrossStitchRuntime
         ReleaseActionInvulnerability();
 
         successActive = true;
+        successWasGrounded = hero.cState.onGround;
         successHero = hero;
         successFsm = fsm;
         successStartedAt = Time.time;
@@ -166,15 +167,26 @@ internal sealed class CrossStitchRuntime
 
         InputHandler? input = GetInputHandler();
         bool attackIsPressed = input?.inputActions.Attack.IsPressed == true;
-        bool landForward = !counterAttackWasReleased && counterEndpointValid;
-        Vector2 requested = Vector2.Lerp(counterOrigin, counterEndpoint, ForwardLandingFraction);
-        Vector2 target = landForward ? ClampLandingToTerrain(counterOrigin, requested) : counterOrigin;
+        bool landForward = attackIsPressed && !counterAttackWasReleased && counterEndpointValid;
+        Vector2 target = counterOrigin;
+        if (landForward)
+        {
+            Vector2 requested = Vector2.Lerp(counterOrigin, counterEndpoint, ForwardLandingFraction);
+            Bounds? startingBounds = null;
+            if (counterWasGrounded)
+            {
+                Bounds bounds = hero.GetComponent<Collider2D>().bounds;
+                bounds.center += (Vector3)(counterOrigin - (Vector2)hero.transform.position);
+                startingBounds = bounds;
+            }
+            target = CounterLanding.Resolve(counterOrigin, requested, startingBounds);
+        }
 
         if (Plugin.DebugCounterWithoutPhantom.Value)
         {
             Plugin.Log.LogInfo(
                 $"Counter landing: forward={landForward}, released={counterAttackWasReleased}, " +
-                $"pressedNow={attackIsPressed}, endpointValid={counterEndpointValid}, " +
+                $"pressedNow={attackIsPressed}, grounded={counterWasGrounded}, endpointValid={counterEndpointValid}, " +
                 $"origin={counterOrigin}, endpoint={counterEndpoint}, target={target}.");
         }
 
@@ -654,6 +666,7 @@ internal sealed class CrossStitchRuntime
         counterEndpointValid = false;
         counterAttackWasReleased = false;
         counterLandingPending = true;
+        counterWasGrounded = successWasGrounded;
         counterHero = hero;
         counterFsm = fsm;
     }
@@ -722,34 +735,10 @@ internal sealed class CrossStitchRuntime
         }
     }
 
-    private static Vector2 ClampLandingToTerrain(Vector2 origin, Vector2 requested)
-    {
-        Vector2 delta = requested - origin;
-        float distance = Mathf.Abs(delta.x);
-        if (distance <= Mathf.Epsilon)
-        {
-            return origin;
-        }
-
-        float direction = Mathf.Sign(delta.x);
-        RaycastHit2D[] hits = Physics2D.RaycastAll(origin, Vector2.right * direction, distance, TerrainLayerMask);
-        foreach (RaycastHit2D hit in hits)
-        {
-            if (hit.collider == null || hit.collider.isTrigger || hit.distance <= Mathf.Epsilon)
-            {
-                continue;
-            }
-
-            float safeDistance = Mathf.Max(0f, hit.distance - LandingWallInset);
-            return new Vector2(origin.x + direction * safeDistance, origin.y);
-        }
-
-        return requested;
-    }
-
     private void ClearCounterLanding()
     {
         counterLandingPending = false;
+        counterWasGrounded = false;
         counterEndpointValid = false;
         counterAttackWasReleased = false;
         counterHero = null;

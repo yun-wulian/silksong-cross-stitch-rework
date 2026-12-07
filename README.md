@@ -22,7 +22,8 @@ A BepInEx 5.4.23.4 runtime rework of the Cross Stitch (`Parry` / `PARRY`) skill.
 - Debug mode can unlock the counterattack without changing `hasParry` or `defeatedPhantom`.
 - The native `Parry Catch` backward velocity and deceleration are removed.
 - Releasing attack lands the hero at the position where the counter began.
-- Holding attack through the counter lands the hero 75% of the way toward the forward end of the slash hitbox, clamped before solid terrain.
+- Holding attack through an aerial counter sends the hero 75% of the way toward the forward end of the slash hitbox, clamped before solid terrain.
+- A counter from a grounded guard uses the farthest standable point on the same horizontal line within that range.
 
 The consumed-contact rule uses physics overlap rather than hero invulnerability,
 enemy FSM state, or the current animation's mutable hurtbox. The native parry box
